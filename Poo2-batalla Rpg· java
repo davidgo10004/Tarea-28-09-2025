@@ -1,0 +1,420 @@
+import java.util.*;
+import java.util.stream.Collectors;
+
+
+abstract class Combatiente {
+    protected String nombre;
+    protected int puntosVida;
+    protected int ataqueBase;
+
+    protected String mensajeInicio = "";
+    protected String mensajeVictoria = "";
+    protected String mensajeMuerte = "";
+
+    public Combatiente(String nombre, int vida, int ataque) {
+        this.nombre = nombre; this.puntosVida = vida; this.ataqueBase = ataque;
+    }
+
+    public String getNombre() { return nombre; }
+    public int getHP() { return puntosVida; }
+    public int getAtaqueBase() { return ataqueBase; }
+
+    public boolean estaVivo() { return puntosVida > 0; }
+
+    public void recibirDaño(int cantidad) {
+        this.puntosVida = Math.max(0, this.puntosVida - Math.max(0, cantidad));
+    }
+
+    public void curar(int cantidad) {
+        this.puntosVida += Math.max(0, cantidad);
+    }
+
+    public void atacar(Combatiente objetivo, int poder) {
+        objetivo.recibirDaño(Math.max(0, poder));
+    }
+
+    public abstract String usarHabilidadEspecial(List<Combatiente> aliados, List<Combatiente> rivales);
+
+    @Override public String toString() {
+        return String.format("%s [HP=%d, ATK=%d]", nombre, puntosVida, ataqueBase);
+    }
+}
+
+
+class Inventario {
+    private final List<Item> items = new ArrayList<>();
+    private final int capacidad;
+
+    public Inventario(int capacidad) { this.capacidad = Math.max(0, capacidad); }
+    public boolean agregar(Item it) { if (items.size() >= capacidad) return false; return items.add(it); }
+    public Item get(int i) { return (i>=0 && i<items.size()) ? items.get(i) : null; }
+    public Item remover(int i) { return (i>=0 && i<items.size()) ? items.remove(i) : null; }
+    public List<Item> listar() { return Collections.unmodifiableList(items); }
+    public int size() { return items.size(); }
+}
+
+abstract class Item {
+    protected final String nombre;
+    protected final String descripcion;
+    public Item(String nombre, String descripcion) { this.nombre = nombre; this.descripcion = descripcion; }
+    public String getNombre() { return nombre; }
+    public String getDescripcion() { return descripcion; }
+    public abstract String aplicar(Jugador usuario, List<Combatiente> objetivos);
+    @Override public String toString(){ return nombre+" — "+descripcion; }
+}
+
+class Pocion extends Item {
+    private final int cura;
+    public Pocion(int cura) { super("Poción", "Restaura "+cura+" HP a un objetivo"); this.cura = cura; }
+    @Override public String aplicar(Jugador usuario, List<Combatiente> objetivos) {
+        if (objetivos.isEmpty()) return "No hay objetivo";
+        Combatiente c = objetivos.get(0); c.curar(cura);
+        return usuario.getNombre()+" usa Poción en "+c.getNombre()+" ( +"+cura+" HP )";
+    }
+}
+
+class AumentoAtaque extends Item {
+    private final int inc; private final int turnos;
+    public AumentoAtaque(int inc, int turnos) { super("Aum. Ataque","+"+inc+" ATK por "+turnos+" turnos (usuario)"); this.inc=inc; this.turnos=turnos; }
+    @Override public String aplicar(Jugador usuario, List<Combatiente> objetivos) {
+        usuario.aplicarBuffAtaque(inc, turnos);
+        return usuario.getNombre()+" obtiene +"+inc+" ATK por "+turnos+" turnos";
+    }
+}
+
+class MultiCura extends Item {
+    private final int cura;
+    public MultiCura(int cura) { super("MultiCura","Cura "+cura+" HP a todos los aliados"); this.cura=cura; }
+    @Override public String aplicar(Jugador usuario, List<Combatiente> objetivos) {
+        for (Combatiente c : objetivos) c.curar(cura);
+        return usuario.getNombre()+" usa MultiCura en el equipo ( +"+cura+" HP c/u )";
+    }
+}
+
+
+abstract class Jugador extends Combatiente {
+    protected final Inventario inventario;
+    private int buffAtk = 0;
+    private int buffTurnos = 0;
+
+    public Jugador(String nombre, int vida, int ataque, int capItems) {
+        super(nombre, vida, ataque);
+        this.inventario = new Inventario(capItems);
+        this.mensajeInicio = "¡"+nombre+" entra en batalla!";
+        this.mensajeMuerte = nombre+" ha caído...";
+        this.mensajeVictoria = nombre+" ¡victorioso!";
+    }
+
+    public int getAtaqueActual(){ return ataqueBase + buffAtk; }
+    public void aplicarBuffAtaque(int inc, int turnos){ buffAtk += inc; buffTurnos = Math.max(buffTurnos, turnos); }
+    public void tickBuff(){ if (buffTurnos>0){ buffTurnos--; if (buffTurnos==0) buffAtk = 0; } }
+
+    public boolean addItem(Item it){ return inventario.agregar(it); }
+    public List<Item> getItems(){ return inventario.listar(); }
+    public Item popItem(int idx){ return inventario.remover(idx); }
+
+    @Override public String usarHabilidadEspecial(List<Combatiente> aliados, List<Combatiente> rivales) {
+        return "El jugador usa ítems mediante el menú (controlado en Principal)";
+    }
+}
+
+class Guerrero extends Jugador {
+    public Guerrero(String nombre){ super(nombre, 60, 12, 4); }
+}
+
+class Explorador extends Jugador {
+    public Explorador(String nombre){ super(nombre, 45, 9, 8); }
+}
+
+
+abstract class Enemigo extends Combatiente {
+    protected final boolean esJefe;
+    public Enemigo(String nombre, boolean jefe, int vida, int ataque){ super(nombre, vida, ataque); this.esJefe=jefe; }
+}
+
+
+class Orco extends Enemigo {
+    private int bonus = 0; 
+    public Orco() { super("Orco", false, 40, 8); this.mensajeInicio = "Orco ruge"; this.mensajeMuerte = "Orco derrotado"; }
+    @Override public String usarHabilidadEspecial(List<Combatiente> aliados, List<Combatiente> rivales) {
+        bonus += 2; 
+        return "Orco usa Grito de Guerra (+2 ATK acumulativo)";
+    }
+    public int getAtaqueActual(){ return ataqueBase + bonus; }
+}
+
+class JefeOrco extends Orco {
+    private double reduccion = 0.25; 
+    public JefeOrco() { super(); this.nombre = "Jefe Orco"; this.puntosVida = 70; this.ataqueBase = 10; this.mensajeInicio = "[JEFE] Jefe Orco aparece"; }
+    @Override public void recibirDaño(int cantidad){ int r = (int)Math.ceil(cantidad * (1.0 - reduccion)); super.recibirDaño(r); }
+    @Override public String usarHabilidadEspecial(List<Combatiente> aliados, List<Combatiente> rivales) {
+        reduccion = Math.min(0.6, reduccion + 0.10);
+        return "Jefe Orco refuerza su piel (menos daño recibido)";
+    }
+}
+
+
+class Hechicero extends Enemigo {
+    public Hechicero() { super("Hechicero", false, 38, 7); this.mensajeInicio = "Hechicero aparece"; this.mensajeMuerte = "Hechicero cae"; }
+    @Override public String usarHabilidadEspecial(List<Combatiente> aliados, List<Combatiente> rivales) {
+        this.curar(8); return "Hechicero canaliza cura oscura (+8 HP)";
+    }
+}
+
+class JefeHechicero extends Hechicero {
+    private int venenoDaño = 4;
+    public JefeHechicero(){ super(); this.nombre = "Jefe Hechicero"; this.puntosVida = 60; this.ataqueBase = 9; this.mensajeInicio = "[JEFE] Jefe Hechicero aparece"; }
+    @Override public String usarHabilidadEspecial(List<Combatiente> aliados, List<Combatiente> rivales) {
+        venenoDaño += 1; return "Jefe Hechicero potencia su veneno (daño "+venenoDaño+")";
+    }
+    public String aplicarVeneno(Combatiente c){ c.recibirDaño(venenoDaño); return "Veneno hiere a "+c.getNombre()+" ("+venenoDaño+")"; }
+}
+
+class RegistroAccion {
+    private final Deque<String> historial = new ArrayDeque<>();
+    private final int max;
+    public RegistroAccion(int max){ this.max = Math.max(1, max); }
+    public void push(String s){ historial.addFirst(s); while(historial.size()>max) historial.removeLast(); }
+    public List<String> ultimas(){ return new ArrayList<>(historial); }
+    public void clear(){ historial.clear(); }
+}
+
+class Batalla {
+    private final List<Jugador> jugadores;
+    private final List<Enemigo> enemigos;
+    private final RegistroAccion registro;
+
+    public Batalla(List<Jugador> jugadores, List<Enemigo> enemigos, int tamRegistro){
+        this.jugadores = jugadores; this.enemigos = enemigos; this.registro = new RegistroAccion(tamRegistro);
+        for (Combatiente c : jugadores) registro.push(c.mensajeInicio);
+        for (Combatiente c : enemigos) registro.push(c.mensajeInicio);
+    }
+
+    public List<Jugador> jugadoresVivos(){ List<Jugador> l=new ArrayList<>(); for (Jugador j:jugadores) if (j.estaVivo()) l.add(j); return l; }
+    public List<Enemigo> enemigosVivos(){ List<Enemigo> l=new ArrayList<>(); for (Enemigo e:enemigos) if (e.estaVivo()) l.add(e); return l; }
+    public boolean termino(){ return jugadoresVivos().isEmpty() || enemigosVivos().isEmpty(); }
+    public RegistroAccion getRegistro(){ return registro; }
+
+    public String estado(){
+        String js = jugadores.stream().map(Object::toString).collect(Collectors.joining(" | "));
+        String es = enemigos.stream().map(Object::toString).collect(Collectors.joining(" | "));
+        return "Jugadores: "+js+"
+Enemigos:  "+es;
+    }
+}
+
+class ControladorBatalla {
+    private final Batalla batalla;
+    private final Random rnd = new Random();
+
+    public ControladorBatalla(Batalla batalla){ this.batalla = batalla; }
+
+    public void tickBuffs(){ for (Jugador j : batalla.jugadoresVivos()) j.tickBuff(); }
+
+    public String accionAtacar(Combatiente actor, Combatiente objetivo){
+        int poder = (actor instanceof Jugador jj) ? jj.getAtaqueActual() : ((actor instanceof Orco o)? o.getAtaqueActual(): actor.getAtaqueBase());
+        actor.atacar(objetivo, poder);
+        return actor.getNombre()+" ataca a "+objetivo.getNombre()+" ("+poder+")";
+    }
+    public String accionPasar(Combatiente actor){ return actor.getNombre()+" pasa su turno"; }
+    public String accionHabilidad(Combatiente actor, List<Combatiente> aliados, List<Combatiente> rivales){ return actor.usarHabilidadEspecial(aliados, rivales); }
+    public String accionVenenoSiAplica(Enemigo e, Combatiente objetivo){
+        if (e instanceof JefeHechicero jh) return jh.aplicarVeneno(objetivo);
+        return null;
+    }
+
+    public Combatiente elegirObjetivoAleatorio(List<? extends Combatiente> lista){ return lista.get(rnd.nextInt(lista.size())); }
+
+    public Batalla getBatalla(){ return batalla; }
+}
+
+public class Principal {
+    private final Scanner sc = new Scanner(System.in);
+
+    public static void main(String[] args){ new Principal().run(); }
+
+    public void run(){
+        
+        List<Jugador> equipo = new ArrayList<>();
+        println("=== BATALLA RPG (POO 2) ===");
+        equipo.add(crearJugador());
+        print("¿Deseas un segundo aliado? (s/n): ");
+        String s2 = input();
+        if ("s".equalsIgnoreCase(s2)) equipo.add(crearJugador());
+
+       
+        darItemsPorDefecto(equipo);
+        print("¿Cargar ítems desde CSV? (ruta o ENTER para omitir): ");
+        String ruta = input();
+        if (!ruta.isBlank()) cargarItemsDesdeCSV(equipo, ruta);
+
+       
+        List<Enemigo> enemigos = generarEnemigosAleatorios();
+
+        
+        Batalla batalla = new Batalla(equipo, enemigos, 3); 
+        ControladorBatalla ctrl = new ControladorBatalla(batalla);
+
+        boolean salir = false;
+        
+        while (!salir && !batalla.termino()) {
+           
+            mostrarEstadoYRegistro(batalla);
+
+            // Turnos de Jugadores (controlados por usuario)
+            for (Jugador j : new ArrayList<>(batalla.jugadoresVivos())) {
+                ctrl.tickBuffs();
+                if (batalla.termino()) break;
+                println("
+Turno de "+j.getNombre());
+                int acc = menuAccion(true);
+                if (acc == 4) { salir = true; break; }
+                switch (acc) {
+                    case 1 -> { // Atacar
+                        Combatiente obj = elegirObjetivo(new ArrayList<>(batalla.getBatalla().enemigosVivos()));
+                        if (obj!=null){ String d = ctrl.accionAtacar(j, obj); batalla.getRegistro().push(d); }
+                    }
+                    case 2 -> { // Pasar
+                        batalla.getRegistro().push(ctrl.accionPasar(j));
+                    }
+                    case 3 -> { // Usar ítem
+                        if (j.getItems().isEmpty()) { println("No tienes ítems."); }
+                        else {
+                            int idx = menuItem(j);
+                            if (idx>=0 && idx<j.getItems().size()){
+                                Item it = j.popItem(idx);
+                                String desc;
+                                if (it instanceof MultiCura) desc = it.aplicar(j, new ArrayList<>(batalla.jugadoresVivos()));
+                                else {
+                                    Combatiente obj = elegirObjetivo(new ArrayList<>(batalla.jugadoresVivos()));
+                                    if (obj==null) obj = j;
+                                    desc = it.aplicar(j, List.of(obj));
+                                }
+                                batalla.getRegistro().push(desc);
+                            }
+                        }
+                    }
+                    default -> println("Opción inválida (pierdes turno)");
+                }
+                if (batalla.termino()) break;
+            }
+            if (salir || batalla.termino()) break;
+
+            // Turnos de Enemigos (controlados por usuario, por requisito del temario)
+            for (Enemigo e : new ArrayList<>(batalla.enemigosVivos())) {
+                if (batalla.termino()) break;
+                println("
+Turno de "+e.getNombre());
+                int acc = menuAccion(false);
+                switch (acc) {
+                    case 1 -> { // Atacar
+                        Combatiente obj = elegirObjetivo(new ArrayList<>(batalla.jugadoresVivos()));
+                        if (obj!=null){ String d = ctrl.accionAtacar(e, obj); batalla.getRegistro().push(d);
+                            // veneno adicional si aplica (opcional)
+                            String ven = ctrl.accionVenenoSiAplica(e, obj);
+                            if (ven!=null) batalla.getRegistro().push(ven);
+                        }
+                    }
+                    case 2 -> { // Pasar
+                        batalla.getRegistro().push(ctrl.accionPasar(e));
+                    }
+                    case 3 -> { // Habilidad especial
+                        String d = ctrl.accionHabilidad(e, new ArrayList<>(batalla.enemigosVivos()), new ArrayList<>(batalla.jugadoresVivos()));
+                        batalla.getRegistro().push(d);
+                    }
+                    default -> println("Opción inválida (pierde turno)");
+                }
+            }
+        }
+
+        mostrarEstadoYRegistro(batalla);
+        if (salir) println("
+Has salido de la batalla.");
+        else if (batalla.jugadoresVivos().isEmpty()) println("
+Derrota: todos los jugadores han caído.");
+        else println("
+¡Victoria! Todos los enemigos han sido derrotados.");
+    }
+
+    // ======== Helpers UI (toda impresión/lectura está AQUÍ) ========
+    private void mostrarEstadoYRegistro(Batalla b){
+        println("
+================ ESTADO ================");
+        println(b.estado());
+        println("-------------- Registro ---------------");
+        for (String s : b.getRegistro().ultimas()) println("- "+s);
+    }
+
+    private Jugador crearJugador(){
+        print("Nombre del jugador: "); String nombre = input();
+        println("Rol: 1) Guerrero  2) Explorador"); print("> "); String op = input();
+        return ("2".equals(op)) ? new Explorador(nombre) : new Guerrero(nombre);
+    }
+
+    private void darItemsPorDefecto(List<Jugador> equipo){
+        for (Jugador j : equipo){
+            j.addItem(new Pocion(15));
+            j.addItem(new AumentoAtaque(3, 3));
+            j.addItem(new MultiCura(8));
+        }
+    }
+
+    private void cargarItemsDesdeCSV(List<Jugador> equipo, String ruta){
+        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(ruta))){
+            String line; int idxJugador = 0;
+            while ((line = br.readLine()) != null){
+                String[] p = line.split(","); if (p.length==0) continue;
+                Item it = null;
+                switch (p[0].trim().toLowerCase()){
+                    case "pocion" -> it = new Pocion(Integer.parseInt(p[1].trim()));
+                    case "aumento" -> it = new AumentoAtaque(Integer.parseInt(p[1].trim()), Integer.parseInt(p[2].trim()));
+                    case "multicura" -> it = new MultiCura(Integer.parseInt(p[1].trim()));
+                    default -> {}
+                }
+                if (it != null) { equipo.get(idxJugador % equipo.size()).addItem(it); idxJugador++; }
+            }
+            println("Ítems cargados desde CSV.");
+        } catch (Exception e){ println("No se pudieron cargar ítems: "+e.getMessage()); }
+    }
+
+    private List<Enemigo> generarEnemigosAleatorios(){
+        Random r = new Random();
+        int n = 1 + r.nextInt(3); // 1-3
+        List<Enemigo> ls = new ArrayList<>();
+        for (int i=0;i<n;i++){
+            int tipo = r.nextInt(4);
+            switch (tipo){
+                case 0 -> ls.add(new Orco());
+                case 1 -> ls.add(new Hechicero());
+                case 2 -> ls.add(new JefeOrco());
+                default -> ls.add(new JefeHechicero());
+            }
+        }
+        return ls;
+    }
+
+    private int menuAccion(boolean esJugador){
+        if (esJugador) println("1) Atacar  2) Pasar  3) Usar ítem  4) Salir");
+        else           println("1) Atacar  2) Pasar  3) Habilidad especial");
+        print("> ");
+        try { return Integer.parseInt(input()); } catch (Exception e){ return -1; }
+    }
+
+    private Combatiente elegirObjetivo(List<? extends Combatiente> lista){
+        for (int i=0;i<lista.size();i++) println((i+1)+") "+lista.get(i));
+        print("> ");
+        try { int idx = Integer.parseInt(input())-1; return (idx>=0 && idx<lista.size())? lista.get(idx) : null; } catch (Exception e){ return null; }
+    }
+
+    private int menuItem(Jugador j){
+        List<Item> items = j.getItems();
+        for (int i=0;i<items.size();i++) println((i+1)+") "+items.get(i));
+        print("> ");
+        try { return Integer.parseInt(input())-1; } catch (Exception e){ return -1; }
+    }
+
+    // IO mínimos centralizados
+    private void println(String s){ System.out.println(s); }
+    private void print(String s){ System.out.print(s); }
+    private String input(){ return sc.nextLine().trim(); }
+}
